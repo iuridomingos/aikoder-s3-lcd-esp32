@@ -31,14 +31,16 @@
 // keep the board powered; driving it LOW cuts power immediately.
 #define POWER_CONTROL_PIN        GPIO_NUM_40
 
-// Display - JD9853 (SPI), portrait (device case is taller than wide;
-// manufacturer's default ROTATION_0 => 240x296, no swap/mirror)
-#define DISPLAY_WIDTH  240
-#define DISPLAY_HEIGHT 296
+// Display - JD9853 (SPI), landscape: device physically turned 90° clockwise
+// from its portrait default, so the buttons end up on top. This mirror
+// combo gives the correct (non-mirrored) orientation; the leftover black
+// strip on the right is compensated with set_gap in InitializeJd9853Display().
+#define DISPLAY_WIDTH  296
+#define DISPLAY_HEIGHT 240
 
 #define DISPLAY_MIRROR_X false
-#define DISPLAY_MIRROR_Y false
-#define DISPLAY_SWAP_XY  false
+#define DISPLAY_MIRROR_Y true
+#define DISPLAY_SWAP_XY  true
 
 #define DISPLAY_OFFSET_X 0
 #define DISPLAY_OFFSET_Y 0

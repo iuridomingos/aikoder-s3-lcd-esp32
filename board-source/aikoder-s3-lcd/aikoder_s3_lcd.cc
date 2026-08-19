@@ -48,10 +48,14 @@ class AiKoderS3LcdBoard : public WifiBoard {
     }
 
     void InitializePowerSaveTimer() {
-        power_save_timer_ = new PowerSaveTimer(-1, 60, 300);
+        // Nunca desliga sozinho por inatividade (-1 desativa o shutdown) -
+        // só entra em modo de espera (tela com brilho reduzido) após 60s.
+        power_save_timer_ = new PowerSaveTimer(-1, 60, -1);
         power_save_timer_->OnEnterSleepMode([this]() {
             GetDisplay()->SetPowerSaveMode(true);
-            GetBacklight()->SetBrightness(1);
+            // Não apaga totalmente - só reduz, pra dar pra ver que ainda
+            // está ligado sem precisar apertar nada.
+            GetBacklight()->SetBrightness(20);
         });
         power_save_timer_->OnExitSleepMode([this]() {
             GetDisplay()->SetPowerSaveMode(false);
@@ -129,6 +133,10 @@ class AiKoderS3LcdBoard : public WifiBoard {
         ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_, DISPLAY_INVERT_COLOR));
         ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y));
         ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_, DISPLAY_SWAP_XY));
+        // Landscape (swapped) orientation leaves a black strip on the right
+        // without this - the panel's addressable column window needs
+        // shifting to line up with our 296-wide logical buffer.
+        ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel_, 24, 0));
 
         auto face_display = new RobotFaceDisplay(panel_io, panel_, DISPLAY_WIDTH, DISPLAY_HEIGHT,
                                      DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y,

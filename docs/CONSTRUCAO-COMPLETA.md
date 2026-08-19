@@ -178,3 +178,20 @@ Xiaotu C3 — aqui a PSRAM já cobre isso automaticamente via `malloc` padrão).
 - ✅ Wi-Fi + nuvem (conversa com IA)
 - ✅ Botão de escuta + botão de energia física (liga/desliga real, não sleep)
 - ✅ **Atualização OTA** — o firmware original não tinha nenhuma
+
+## Atualizações posteriores
+
+Depois da primeira versão funcional, o rosto animado recebeu um redesenho
+visual (portado do mesmo trabalho feito no Xiaotu C3 e no Xingzhi Cube):
+
+- **Olhos estilo "sólido"**: preenchidos, com um brilho (glint) centralizado,
+  em vez do anel + pupila original.
+- **Óculos novos** (expressão Cool): 2 lentes arredondadas + ponte + hastes,
+  em vez de uma barra única.
+- **Expressão Loving sem coração**: o coração geométrico (2 bolinhas +
+  losango) foi trocado por olhos na cor rosa — o widget rotacionado usado
+  pro coração se mostrou instável em testes no Xiaotu C3 (mesmo código,
+  removido de todos os aparelhos por consistência e segurança).
+- **Tema claro/escuro em tempo real**: `SetTheme(Theme*)` recolore os
+  widgets do rosto já existentes sem recriar nada — acionável por voz via
+  a ferramenta MCP `self.screen.set_theme` ("muda pro modo escuro/claro").

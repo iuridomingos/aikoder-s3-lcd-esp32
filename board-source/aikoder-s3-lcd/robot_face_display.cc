@@ -11,20 +11,27 @@
 
 #define TAG "RobotFaceDisplay"
 
-// Layout (tela 240x296 portrait; coordenadas ABSOLUTAS, adaptadas do mockup
-// original 296x240 landscape via deslocamento de centro: x-28, y+28).
-// Centro da tela: (120, 148).
-static constexpr int kCx = 120, kCy = 148;
-static constexpr int kEyeW = 68, kEyeH = 80;
-static constexpr int kEyeWAttentive = 76, kEyeHAttentive = 90;
-static constexpr int kEyeCxL = 70, kEyeCxR = 170, kEyeCy = 136;
-static constexpr int kPupilR = 12;
-static constexpr int kPupilCy = 144;
-static constexpr int kLidW = 56, kLidH = 10;
+// Layout (tela 296x240; coordenadas ABSOLUTAS, iguais às do editor de
+// expressões "estilo sólido" - olho preenchido + brilho). Centro: (148, 120).
+static constexpr int kCx = 148, kCy = 120;
+static constexpr int kEyeW = 64, kEyeH = 64;
+static constexpr int kEyeWAttentive = 76, kEyeHAttentive = 76;
+static constexpr int kEyeCxL = 98, kEyeCxR = 198, kEyeCy = 112;
+static constexpr int kPupilR = 9;  // raio padrão do brilho (glint) no olho neutro
 static constexpr int kZzzOffsetX = 65, kZzzOffsetY = -78;
 static constexpr int kGazeMaxDx = 12, kGazeMaxDy = 8;
 static constexpr int kBrowW = 8;   // espessura das linhas de sobrancelha/boca
 static constexpr int kMouthLineW = 8;
+
+// Esquema de cores: dark_theme_ = true por padrão (fundo preto/linhas
+// brancas, igual ao visual original deste aparelho), trocável em tempo real
+// via SetTheme() - ver ApplyFaceColors().
+lv_color_t RobotFaceDisplay::FaceBgColor() const {
+    return dark_theme_ ? lv_color_black() : lv_color_make(0xE8, 0xE8, 0xE8);
+}
+lv_color_t RobotFaceDisplay::FaceFgColor() const {
+    return dark_theme_ ? lv_color_white() : lv_color_black();
+}
 
 RobotFaceDisplay::RobotFaceDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel,
                                     int width, int height, int offset_x, int offset_y,
@@ -65,19 +72,20 @@ void RobotFaceDisplay::CreateFaceWidgets() {
     lv_obj_set_style_radius(face_container_, 0, 0);
     lv_obj_set_style_pad_all(face_container_, 0, 0);
     lv_obj_set_style_border_width(face_container_, 0, 0);
-    lv_obj_set_style_bg_color(face_container_, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(face_container_, FaceBgColor(), 0);
     lv_obj_set_style_bg_opa(face_container_, LV_OPA_COVER, 0);
     lv_obj_set_scrollbar_mode(face_container_, LV_SCROLLBAR_MODE_OFF);
     lv_obj_align(face_container_, LV_ALIGN_CENTER, 0, 0);
 
-    // --- Olhos: contorno (anel), não preenchidos.
+    // --- Olhos estilo "sólido": preenchidos, com um brilho (glint) na cor
+    // do fundo por cima, em vez do anel+pupila antigo.
     auto make_eye = [&](int x_off) {
         lv_obj_t* eye = lv_obj_create(face_container_);
         lv_obj_set_size(eye, kEyeW, kEyeH);
         lv_obj_set_style_radius(eye, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(eye, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(eye, 7, 0);
-        lv_obj_set_style_border_color(eye, lv_color_white(), 0);
+        lv_obj_set_style_bg_color(eye, FaceFgColor(), 0);
+        lv_obj_set_style_bg_opa(eye, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(eye, 0, 0);
         lv_obj_set_scrollbar_mode(eye, LV_SCROLLBAR_MODE_OFF);
         lv_obj_align(eye, LV_ALIGN_CENTER, x_off, kEyeCy - kCy);
         return eye;
@@ -85,43 +93,41 @@ void RobotFaceDisplay::CreateFaceWidgets() {
     left_eye_ = make_eye(kEyeCxL - kCx);
     right_eye_ = make_eye(kEyeCxR - kCx);
 
-    auto make_pupil = [&](int x_off) {
-        lv_obj_t* pupil = lv_obj_create(face_container_);
-        lv_obj_set_size(pupil, kPupilR * 2, kPupilR * 2);
-        lv_obj_set_style_radius(pupil, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(pupil, lv_color_white(), 0);
-        lv_obj_set_style_bg_opa(pupil, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(pupil, 0, 0);
-        lv_obj_set_scrollbar_mode(pupil, LV_SCROLLBAR_MODE_OFF);
-        lv_obj_align(pupil, LV_ALIGN_CENTER, x_off, kPupilCy - kCy);
-        lv_obj_add_flag(pupil, LV_OBJ_FLAG_HIDDEN);
-        return pupil;
+    auto make_glint = [&](int x_off) {
+        lv_obj_t* glint = lv_obj_create(face_container_);
+        lv_obj_set_size(glint, kPupilR * 2, kPupilR * 2);
+        lv_obj_set_style_radius(glint, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(glint, FaceBgColor(), 0);
+        lv_obj_set_style_bg_opa(glint, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(glint, 0, 0);
+        lv_obj_set_scrollbar_mode(glint, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_align(glint, LV_ALIGN_CENTER, x_off, kEyeCy - kCy);
+        lv_obj_add_flag(glint, LV_OBJ_FLAG_HIDDEN);
+        return glint;
     };
-    left_pupil_ = make_pupil(kEyeCxL - kCx);
-    right_pupil_ = make_pupil(kEyeCxR - kCx);
+    left_pupil_ = make_glint(kEyeCxL - kCx);
+    right_pupil_ = make_glint(kEyeCxR - kCx);
 
-    // --- Olho fechado: uma linha curva de verdade (não o anel encolhido),
-    // para não parecer uma "bolinha" - é o mesmo desenho usado para dormir,
-    // piscar e para as expressões com olhos semicerrados/fechados.
+    // --- Olho fechado: linha RETA (diferente da sobrancelha arqueada, senão
+    // parece que o robô tem 4 sobrancelhas) - usada pra dormir, piscar e
+    // expressões com olhos semicerrados/fechados.
     auto make_closed_eye = [&](lv_point_precise_t* pts) {
         lv_obj_t* line = lv_line_create(face_container_);
         lv_obj_set_size(line, LV_HOR_RES, LV_VER_RES);
         lv_obj_set_pos(line, 0, 0);
         lv_obj_set_style_line_width(line, 7, 0);
         lv_obj_set_style_line_rounded(line, true, 0);
-        lv_obj_set_style_line_color(line, lv_color_white(), 0);
+        lv_obj_set_style_line_color(line, FaceFgColor(), 0);
         lv_obj_set_style_bg_opa(line, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(line, 0, 0);
-        lv_line_set_points(line, pts, 3);
+        lv_line_set_points(line, pts, 2);
         lv_obj_add_flag(line, LV_OBJ_FLAG_HIDDEN);
         return line;
     };
-    eye_closed_l_pts_[0] = {(lv_value_precise_t)(kEyeCxL - 28), (lv_value_precise_t)kEyeCy};
-    eye_closed_l_pts_[1] = {(lv_value_precise_t)kEyeCxL, (lv_value_precise_t)(kEyeCy - 14)};
-    eye_closed_l_pts_[2] = {(lv_value_precise_t)(kEyeCxL + 28), (lv_value_precise_t)kEyeCy};
-    eye_closed_r_pts_[0] = {(lv_value_precise_t)(kEyeCxR - 28), (lv_value_precise_t)kEyeCy};
-    eye_closed_r_pts_[1] = {(lv_value_precise_t)kEyeCxR, (lv_value_precise_t)(kEyeCy - 14)};
-    eye_closed_r_pts_[2] = {(lv_value_precise_t)(kEyeCxR + 28), (lv_value_precise_t)kEyeCy};
+    eye_closed_l_pts_[0] = {(lv_value_precise_t)(kEyeCxL - 26), (lv_value_precise_t)kEyeCy};
+    eye_closed_l_pts_[1] = {(lv_value_precise_t)(kEyeCxL + 26), (lv_value_precise_t)kEyeCy};
+    eye_closed_r_pts_[0] = {(lv_value_precise_t)(kEyeCxR - 26), (lv_value_precise_t)kEyeCy};
+    eye_closed_r_pts_[1] = {(lv_value_precise_t)(kEyeCxR + 26), (lv_value_precise_t)kEyeCy};
     left_eye_closed_ = make_closed_eye(eye_closed_l_pts_);
     right_eye_closed_ = make_closed_eye(eye_closed_r_pts_);
 
@@ -134,7 +140,7 @@ void RobotFaceDisplay::CreateFaceWidgets() {
         lv_obj_set_pos(line, 0, 0);
         lv_obj_set_style_line_width(line, kBrowW, 0);
         lv_obj_set_style_line_rounded(line, true, 0);
-        lv_obj_set_style_line_color(line, lv_color_white(), 0);
+        lv_obj_set_style_line_color(line, FaceFgColor(), 0);
         lv_obj_set_style_bg_opa(line, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(line, 0, 0);
         lv_line_set_points(line, pts, n);
@@ -144,6 +150,39 @@ void RobotFaceDisplay::CreateFaceWidgets() {
     right_brow_ = make_line(brow_r_pts_, 3);
     mouth_ = make_line(mouth_pts_, kMouthPts);
     lv_obj_set_style_line_width(mouth_, kMouthLineW, 0);
+    // Boca "círculo" de repouso (Surprised/Shocked/etc.) reaproveita esta
+    // mesma linha - RenderMouth() já amostra uma elipse fechada nela, sem
+    // precisar de um widget de borda separado.
+
+    // --- Boca "com volume" usada enquanto fala: uma forma preenchida (não
+    // um traço) que cresce/encolhe em ALTURA por estados discretos, como
+    // uma boca de desenho animado abrindo de verdade - ver SetMouthState().
+    mouth_open_shape_ = lv_obj_create(face_container_);
+    lv_obj_set_style_radius(mouth_open_shape_, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(mouth_open_shape_, FaceFgColor(), 0);
+    lv_obj_set_style_bg_opa(mouth_open_shape_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(mouth_open_shape_, 0, 0);
+    lv_obj_set_scrollbar_mode(mouth_open_shape_, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_flag(mouth_open_shape_, LV_OBJ_FLAG_HIDDEN);
+
+    // Este aparelho (ESP32-S3, com PSRAM) tem folga de RAM - mantém a linha
+    // de "dentes" separada e a língua como widget próprio (mouth_tongue_accent_),
+    // ao contrário do C3 que reaproveita `tongue_` pra economizar RAM.
+    mouth_teeth_line_ = lv_obj_create(face_container_);
+    lv_obj_set_style_radius(mouth_teeth_line_, 2, 0);
+    lv_obj_set_style_bg_color(mouth_teeth_line_, FaceBgColor(), 0);
+    lv_obj_set_style_bg_opa(mouth_teeth_line_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(mouth_teeth_line_, 0, 0);
+    lv_obj_set_scrollbar_mode(mouth_teeth_line_, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_flag(mouth_teeth_line_, LV_OBJ_FLAG_HIDDEN);
+
+    mouth_tongue_accent_ = lv_obj_create(face_container_);
+    lv_obj_set_style_radius(mouth_tongue_accent_, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(mouth_tongue_accent_, lv_color_make(0xFF, 0x6F, 0xA8), 0);
+    lv_obj_set_style_bg_opa(mouth_tongue_accent_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(mouth_tongue_accent_, 0, 0);
+    lv_obj_set_scrollbar_mode(mouth_tongue_accent_, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_flag(mouth_tongue_accent_, LV_OBJ_FLAG_HIDDEN);
 
     // --- Decorações (escondidas por padrão; cada expressão liga a sua). ---
     auto make_dot = [&](int d, lv_color_t color) {
@@ -157,46 +196,57 @@ void RobotFaceDisplay::CreateFaceWidgets() {
         lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
         return o;
     };
-    lv_color_t white = lv_color_white();
     lv_color_t pink = lv_color_make(0xFF, 0x6F, 0xA8);
     lv_color_t blue = lv_color_make(0x6F, 0xC6, 0xFF);
 
-    // Corações (Loving): 2 bolinhas em cima + 1 losango embaixo, por olho.
-    heart_l_top1_ = make_dot(26, white);
-    heart_l_top2_ = make_dot(26, white);
-    heart_r_top1_ = make_dot(26, white);
-    heart_r_top2_ = make_dot(26, white);
-    auto make_diamond = [&]() {
-        lv_obj_t* o = lv_obj_create(face_container_);
-        lv_obj_set_size(o, 34, 34);
-        lv_obj_set_style_radius(o, 4, 0);
-        lv_obj_set_style_bg_color(o, white, 0);
-        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(o, 0, 0);
-        lv_obj_set_style_transform_rotation(o, 450, 0);  // 45.0 graus (0.1deg/unidade)
-        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-        return o;
-    };
-    heart_l_point_ = make_diamond();
-    heart_r_point_ = make_diamond();
-
-    tear_ = make_dot(14, blue);
+    tear_l_ = make_dot(14, blue);
+    tear_r_ = make_dot(14, blue);
     blush_l_ = make_dot(18, pink);
     blush_r_ = make_dot(18, pink);
     tongue_ = make_dot(20, pink);
 
-    glasses_ = lv_obj_create(face_container_);
-    lv_obj_set_size(glasses_, 176, 26);
-    lv_obj_set_style_radius(glasses_, 8, 0);
-    lv_obj_set_style_bg_color(glasses_, lv_color_white(), 0);
-    lv_obj_set_style_bg_opa(glasses_, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(glasses_, 0, 0);
-    lv_obj_align(glasses_, LV_ALIGN_CENTER, 0, 120 - kCy);
-    lv_obj_add_flag(glasses_, LV_OBJ_FLAG_HIDDEN);
+    // Óculos (Cool): 2 lentes arredondadas + ponte + hastes, em vez de uma
+    // barra única.
+    auto make_lens = [&](int x_off) {
+        lv_obj_t* l = lv_obj_create(face_container_);
+        lv_obj_set_size(l, 62, 38);
+        lv_obj_set_style_radius(l, 10, 0);
+        lv_obj_set_style_bg_color(l, FaceFgColor(), 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(l, 0, 0);
+        lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_align(l, LV_ALIGN_CENTER, x_off, 104 - kCy);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        return l;
+    };
+    lens_l_ = make_lens(kEyeCxL - kCx);
+    lens_r_ = make_lens(kEyeCxR - kCx);
+    glasses_bridge_pts_[0] = {129, 98};
+    glasses_bridge_pts_[1] = {167, 98};
+    glasses_arm_l_pts_[0] = {40, 94};
+    glasses_arm_l_pts_[1] = {67, 100};
+    glasses_arm_r_pts_[0] = {229, 100};
+    glasses_arm_r_pts_[1] = {256, 94};
+    auto make_glasses_line = [&](lv_point_precise_t* pts) {
+        lv_obj_t* line = lv_line_create(face_container_);
+        lv_obj_set_size(line, LV_HOR_RES, LV_VER_RES);
+        lv_obj_set_pos(line, 0, 0);
+        lv_obj_set_style_line_width(line, 6, 0);
+        lv_obj_set_style_line_rounded(line, true, 0);
+        lv_obj_set_style_line_color(line, FaceFgColor(), 0);
+        lv_obj_set_style_bg_opa(line, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(line, 0, 0);
+        lv_line_set_points(line, pts, 2);
+        lv_obj_add_flag(line, LV_OBJ_FLAG_HIDDEN);
+        return line;
+    };
+    glasses_bridge_ = make_glasses_line(glasses_bridge_pts_);
+    glasses_arm_l_ = make_glasses_line(glasses_arm_l_pts_);
+    glasses_arm_r_ = make_glasses_line(glasses_arm_r_pts_);
 
     zzz_label_ = lv_label_create(face_container_);
     lv_label_set_text(zzz_label_, "zZz");
-    lv_obj_set_style_text_color(zzz_label_, lv_color_white(), 0);
+    lv_obj_set_style_text_color(zzz_label_, FaceFgColor(), 0);
     lv_obj_align(zzz_label_, LV_ALIGN_CENTER, kZzzOffsetX, kZzzOffsetY);
 
     face_widgets_created_ = true;
@@ -253,8 +303,10 @@ void RobotFaceDisplay::ApplyEyeGeometry() {
     lv_obj_set_size(right_eye_, w, h);
     lv_obj_align(left_eye_, LV_ALIGN_CENTER, kEyeCxL - kCx, kEyeCy - kCy);
     lv_obj_align(right_eye_, LV_ALIGN_CENTER, kEyeCxR - kCx, kEyeCy - kCy);
-    lv_obj_align(left_pupil_, LV_ALIGN_CENTER, kEyeCxL - kCx + gaze_dx_, kPupilCy - kCy + gaze_dy_);
-    lv_obj_align(right_pupil_, LV_ALIGN_CENTER, kEyeCxR - kCx + gaze_dx_, kPupilCy - kCy + gaze_dy_);
+    // Brilho (glint) centralizado no olho, deslocado pelo "olhar ao redor"
+    // (gaze_dx_/gaze_dy_).
+    lv_obj_align(left_pupil_, LV_ALIGN_CENTER, kEyeCxL - kCx + gaze_dx_, kEyeCy - kCy + gaze_dy_);
+    lv_obj_align(right_pupil_, LV_ALIGN_CENTER, kEyeCxR - kCx + gaze_dx_, kEyeCy - kCy + gaze_dy_);
 }
 
 void RobotFaceDisplay::SetEyesOpen(bool open) {
@@ -334,20 +386,24 @@ void RobotFaceDisplay::SetSleeping(bool sleeping) {
     if (sleeping_) {
         SetEyesOpen(false);
         DisplayLockGuard lock(this);
-        lv_obj_add_flag(mouth_, LV_OBJ_FLAG_HIDDEN);
+        // A boca (linha de repouso) fica visível durante o sono - só a
+        // versão "falando" (forma preenchida/dentes/língua) fica escondida.
+        lv_obj_remove_flag(mouth_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(mouth_open_shape_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(mouth_teeth_line_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(mouth_tongue_accent_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(left_brow_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(right_brow_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(heart_l_top1_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(heart_l_top2_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(heart_l_point_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(heart_r_top1_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(heart_r_top2_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(heart_r_point_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(tear_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(tear_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(tear_r_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(blush_l_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(blush_r_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(tongue_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(glasses_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(lens_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(lens_r_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(glasses_bridge_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(glasses_arm_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(glasses_arm_r_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(zzz_label_, LV_OBJ_FLAG_HIDDEN);
     } else {
         {
@@ -422,11 +478,72 @@ void RobotFaceDisplay::RenderMouth(float openness) {
     lv_line_set_points(mouth_, mouth_pts_, kMouthPts);
 }
 
+// Boca "com volume" enquanto fala: troca entre 4 formas preenchidas
+// (fechada/pequena/média/aberta), como uma boca de desenho animado -
+// diferente de deformar uma curva continuamente, que só "vibra" porque um
+// traço sem preenchimento não comunica abertura de jeito nenhum.
+void RobotFaceDisplay::SetMouthState(int state) {
+    DisplayLockGuard lock(this);
+    mouth_state_ = state;
+
+    if (state <= 0) {
+        lv_obj_add_flag(mouth_open_shape_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(mouth_teeth_line_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(mouth_tongue_accent_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(mouth_, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+
+    lv_obj_add_flag(mouth_, LV_OBJ_FLAG_HIDDEN);
+
+    static const int kHeights[] = {0, 16, 28, 46};
+    int h = kHeights[state > 3 ? 3 : state];
+
+    float cx, cy, w;
+    if (mouth_is_circle_) {
+        cx = mouth_ccx_;
+        cy = mouth_ccy_;
+        w = mouth_cr_ * 1.9f;
+    } else {
+        cx = (mouth_x0_ + mouth_x1_) / 2.0f;
+        cy = (mouth_y0_ + mouth_y1_) / 2.0f;
+        w = fabsf(mouth_x1_ - mouth_x0_) * 1.05f;
+        if (w < 28) w = 28;
+    }
+
+    lv_obj_set_size(mouth_open_shape_, (int)w, h);
+    lv_obj_align(mouth_open_shape_, LV_ALIGN_CENTER, (int)cx - kCx, (int)cy - kCy);
+    lv_obj_remove_flag(mouth_open_shape_, LV_OBJ_FLAG_HIDDEN);
+
+    if (state >= 2) {
+        // Estados médio/aberto: uma linha (na cor do fundo) perto do topo
+        // sugere a borda dos "dentes" (como nas referências de boca de
+        // desenho animado), e uma língua rosa preenche a parte de baixo da
+        // cavidade.
+        int teeth_w = (int)(w * 0.8f);
+        int teeth_y = h / 2 - (h >= 20 ? 6 : 3);
+        lv_obj_set_size(mouth_teeth_line_, teeth_w, 3);
+        lv_obj_align(mouth_teeth_line_, LV_ALIGN_CENTER, (int)cx - kCx, (int)cy - kCy - teeth_y);
+        lv_obj_remove_flag(mouth_teeth_line_, LV_OBJ_FLAG_HIDDEN);
+
+        int tongue_w = (int)(w * (state >= 3 ? 0.55f : 0.4f));
+        int tongue_h = h / 2;
+        if (tongue_w < 10) tongue_w = 10;
+        if (tongue_h < 5) tongue_h = 5;
+        lv_obj_set_size(mouth_tongue_accent_, tongue_w, tongue_h);
+        lv_obj_align(mouth_tongue_accent_, LV_ALIGN_CENTER,
+                     (int)cx - kCx, (int)cy - kCy + h / 2 - tongue_h / 2 + 1);
+        lv_obj_remove_flag(mouth_tongue_accent_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(mouth_teeth_line_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(mouth_tongue_accent_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 // Chamado (na task de saída de áudio) a cada bloco de PCM realmente enviado
-// ao alto-falante, com a amplitude média do bloco (0.0-1.0). Substitui a
-// animação por sorteio: a boca agora reage de verdade ao volume da voz.
-// Abre rápido (ataque) e fecha mais devagar (release), como um VU-meter,
-// para não parecer nervoso/tremido.
+// ao alto-falante, com a amplitude média do bloco (0.0-1.0). Abre rápido
+// (ataque) e fecha mais devagar (release), como um VU-meter, para suavizar
+// o nível bruto antes de decidir o estado discreto da boca.
 void RobotFaceDisplay::OnAudioLevel(float level) {
     if (level > mouth_level_smoothed_) {
         mouth_level_smoothed_ = mouth_level_smoothed_ * 0.35f + level * 0.65f;
@@ -436,15 +553,29 @@ void RobotFaceDisplay::OnAudioLevel(float level) {
     if (!face_mode_ || sleeping_) {
         return;
     }
-    // Limita a taxa de redesenho (a task de áudio pode chamar isto a cada
-    // 20-30ms, mais rápido do que a tela precisa atualizar) para não
-    // sobrecarregar o LVGL com redesenhos excessivos da boca.
+    // Limita a taxa de verificação (a task de áudio pode chamar isto a cada
+    // 20-30ms) para não sobrecarregar o LVGL.
     int64_t now = esp_timer_get_time();
     if (now - last_mouth_render_us_ < 60000) {
         return;
     }
     last_mouth_render_us_ = now;
-    RenderMouth(mouth_level_smoothed_ * 36.0f);
+
+    int target_state;
+    if (mouth_level_smoothed_ < 0.06f) target_state = 0;
+    else if (mouth_level_smoothed_ < 0.18f) target_state = 1;
+    else if (mouth_level_smoothed_ < 0.40f) target_state = 2;
+    else target_state = 3;
+
+    // Só troca de estado se já passou um tempo mínimo no estado atual -
+    // imita "animação em twos/threes" (poses seguram por vários frames) e
+    // evita que ruído do áudio faça a boca "vibrar" entre estados a cada
+    // poucos milissegundos.
+    const int64_t kMinHoldUs = 90000;
+    if (target_state != mouth_state_ && (now - mouth_state_since_us_) >= kMinHoldUs) {
+        mouth_state_since_us_ = now;
+        SetMouthState(target_state);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -461,17 +592,16 @@ void RobotFaceDisplay::ApplyExpression(RobotExpression expr) {
     DisplayLockGuard lock(this);
 
     // Esconde tudo que é "extra" por padrão; cada case liga o que precisa.
-    lv_obj_add_flag(heart_l_top1_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(heart_l_top2_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(heart_l_point_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(heart_r_top1_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(heart_r_top2_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(heart_r_point_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(tear_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(tear_l_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(tear_r_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(blush_l_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(blush_r_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(tongue_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(glasses_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(lens_l_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(lens_r_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(glasses_bridge_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(glasses_arm_l_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(glasses_arm_r_, LV_OBJ_FLAG_HIDDEN);
 
     if (sleeping_) {
         // A cara "dormindo" (zZz + olhos fechados) já está montada por
@@ -481,10 +611,6 @@ void RobotFaceDisplay::ApplyExpression(RobotExpression expr) {
     }
     lv_obj_set_style_opa(left_pupil_, LV_OPA_COVER, 0);
     lv_obj_set_style_opa(right_pupil_, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(left_eye_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(right_eye_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(left_pupil_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(right_pupil_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(left_eye_closed_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(right_eye_closed_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(left_brow_, LV_OBJ_FLAG_HIDDEN);
@@ -502,28 +628,37 @@ void RobotFaceDisplay::ApplyExpression(RobotExpression expr) {
     auto closed_pts_for = [&](lv_obj_t* eye) {
         return (eye == left_eye_) ? eye_closed_l_pts_ : eye_closed_r_pts_;
     };
+    // Olho "sólido": preenchido + brilho (glint) na cor do fundo, centralizado
+    // no olho. hide=true esconde o olho INTEIRO (usado em Cool). color, se
+    // passado, sobrepõe a cor normal do olho (usado em Loving, pra pintar
+    // de rosa).
     auto eye_open = [&](lv_obj_t* eye, lv_obj_t* pupil, int cx, int cy, int w, int h, int pr,
-                         bool hide_pupil = false) {
+                         bool hide = false, const lv_color_t* color = nullptr) {
         lv_obj_add_flag(closed_line_for(eye), LV_OBJ_FLAG_HIDDEN);
+        if (hide) {
+            lv_obj_add_flag(eye, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(pupil, LV_OBJ_FLAG_HIDDEN);
+            return;
+        }
         lv_obj_remove_flag(eye, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_size(eye, w, h);
         lv_obj_align(eye, LV_ALIGN_CENTER, cx - kCx, cy - kCy);
-        if (hide_pupil) {
-            lv_obj_add_flag(pupil, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_set_size(pupil, pr * 2, pr * 2);
-            lv_obj_align(pupil, LV_ALIGN_CENTER, cx - kCx, (cy + (h / 2 - pr) / 2) - kCy);
-        }
+        lv_obj_set_style_bg_color(eye, color != nullptr ? *color : FaceFgColor(), 0);
+        lv_obj_set_size(pupil, pr * 2, pr * 2);
+        lv_obj_align(pupil, LV_ALIGN_CENTER, cx - kCx, cy - kCy);
+        lv_obj_set_style_opa(pupil, LV_OPA_COVER, 0);  // reseta o efeito do Sleepy2
+        lv_obj_remove_flag(pupil, LV_OBJ_FLAG_HIDDEN);
     };
+    // Olho fechado: linha RETA (a sobrancelha já é arqueada - se o olho
+    // fechado também curvar, parece que o robô tem 4 sobrancelhas).
     auto eye_closed = [&](lv_obj_t* eye, lv_obj_t* pupil, int cx, int cy) {
         lv_obj_add_flag(eye, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(pupil, LV_OBJ_FLAG_HIDDEN);
         lv_point_precise_t* pts = closed_pts_for(eye);
-        pts[0].x = (lv_value_precise_t)(cx - 28); pts[0].y = (lv_value_precise_t)cy;
-        pts[1].x = (lv_value_precise_t)cx;        pts[1].y = (lv_value_precise_t)(cy - 14);
-        pts[2].x = (lv_value_precise_t)(cx + 28); pts[2].y = (lv_value_precise_t)cy;
+        pts[0].x = (lv_value_precise_t)(cx - 26); pts[0].y = (lv_value_precise_t)cy;
+        pts[1].x = (lv_value_precise_t)(cx + 26); pts[1].y = (lv_value_precise_t)cy;
         lv_obj_t* line = closed_line_for(eye);
-        lv_line_set_points(line, pts, 3);
+        lv_line_set_points(line, pts, 2);
         lv_obj_remove_flag(line, LV_OBJ_FLAG_HIDDEN);
     };
     auto mouth_curve = [&](float x0, float y0, float cx, float cy, float x1, float y1) {
@@ -537,206 +672,204 @@ void RobotFaceDisplay::ApplyExpression(RobotExpression expr) {
 
     switch (expr) {
     case RobotExpression::kNeutral:
-        brow(brow_l_pts_, {46,98}, {70,98}, {94,98});
-        brow(brow_r_pts_, {146,98}, {170,98}, {194,98});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy, kEyeW, kEyeH, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy, kEyeW, kEyeH, kPupilR);
-        mouth_curve(100,206, 120,206, 140,206);
+        brow(brow_l_pts_, {78,66}, {98,60}, {118,66});
+        brow(brow_r_pts_, {178,66}, {198,60}, {218,66});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 112, 64, 64, 9);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 112, 64, 64, 9);
+        mouth_curve(130,182, 148,190, 166,182);
         break;
 
     case RobotExpression::kHappy:
-        brow(brow_l_pts_, {44,102}, {70,88}, {96,102});
-        brow(brow_r_pts_, {144,102}, {170,88}, {196,102});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy, kEyeW, kEyeH, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy, kEyeW, kEyeH, kPupilR);
-        mouth_curve(90,206, 120,224, 150,206);
+        brow(brow_l_pts_, {76,58}, {98,48}, {120,58});
+        brow(brow_r_pts_, {176,58}, {198,48}, {220,58});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 110, 64, 56, 9);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 110, 64, 56, 9);
+        mouth_curve(114,176, 148,204, 182,176);
         break;
 
     case RobotExpression::kLaughing:
-        brow(brow_l_pts_, {42,94}, {70,78}, {98,94});
-        brow(brow_r_pts_, {142,94}, {170,78}, {198,94});
-        eye_closed(left_eye_, left_pupil_, kEyeCxL, kEyeCy);
-        eye_closed(right_eye_, right_pupil_, kEyeCxR, kEyeCy);
-        mouth_curve(84,204, 120,232, 156,204);
+        brow(brow_l_pts_, {74,52}, {98,40}, {122,52});
+        brow(brow_r_pts_, {174,52}, {198,40}, {222,52});
+        eye_closed(left_eye_, left_pupil_, kEyeCxL, 108);
+        eye_closed(right_eye_, right_pupil_, kEyeCxR, 108);
+        mouth_curve(108,172, 148,214, 188,172);
         break;
 
     case RobotExpression::kFunny:
-        brow(brow_l_pts_, {44,90}, {70,78}, {96,90});
-        brow(brow_r_pts_, {146,98}, {170,102}, {194,102});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy - 4, kEyeW, kEyeH, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy, kEyeW, kEyeH, kPupilR);
-        mouth_curve(94,204, 124,222, 158,200);
+        brow(brow_l_pts_, {72,50}, {94,40}, {118,52});
+        brow(brow_r_pts_, {178,74}, {198,72}, {218,76});
+        eye_open(left_eye_, left_pupil_, 96, 104, 70, 72, 10);
+        eye_open(right_eye_, right_pupil_, 200, 116, 54, 54, 8);
+        mouth_curve(118,178, 152,200, 186,170);
         break;
 
     case RobotExpression::kSad:
-        brow(brow_l_pts_, {42,90}, {68,106}, {98,98});
-        brow(brow_r_pts_, {198,90}, {172,106}, {142,98});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 4, kEyeW - 4, kEyeH - 4, kPupilR - 1);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 4, kEyeW - 4, kEyeH - 4, kPupilR - 1);
-        mouth_curve(90,210, 120,200, 150,210);
+        brow(brow_l_pts_, {74,78}, {98,72}, {122,60});
+        brow(brow_r_pts_, {174,60}, {198,72}, {222,78});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 118, 58, 56, 8);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 118, 58, 56, 8);
+        mouth_curve(122,190, 148,172, 174,190);
         break;
 
     case RobotExpression::kAngry:
-        brow(brow_l_pts_, {38,98}, {68,106}, {98,116});
-        brow(brow_r_pts_, {202,98}, {172,106}, {142,116});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 2, kEyeW - 4, kEyeH - 4, kPupilR - 1);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 2, kEyeW - 4, kEyeH - 4, kPupilR - 1);
-        mouth_curve(94,210, 120,200, 146,210);
+        brow(brow_l_pts_, {72,56}, {98,68}, {126,84});
+        brow(brow_r_pts_, {170,84}, {198,68}, {224,56});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 118, 62, 40, 7);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 118, 62, 40, 7);
+        mouth_curve(124,192, 148,174, 172,192);
         break;
 
     case RobotExpression::kCrying:
-        brow(brow_l_pts_, {42,90}, {68,106}, {98,98});
-        brow(brow_r_pts_, {198,90}, {172,106}, {142,98});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 4, kEyeW - 4, kEyeH - 4, kPupilR - 1);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 4, kEyeW - 4, kEyeH - 4, kPupilR - 1);
-        mouth_curve(90,210, 120,200, 150,210);
-        lv_obj_remove_flag(tear_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(tear_, LV_ALIGN_CENTER, 57 - kCx, 183 - kCy);
+        brow(brow_l_pts_, {74,82}, {98,74}, {122,60});
+        brow(brow_r_pts_, {174,60}, {198,74}, {222,82});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 120, 52, 48, 7);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 120, 52, 48, 7);
+        mouth_curve(120,194, 148,174, 176,194);
+        lv_obj_remove_flag(tear_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(tear_r_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(tear_l_, LV_ALIGN_CENTER, 80 - kCx, 158 - kCy);
+        lv_obj_align(tear_r_, LV_ALIGN_CENTER, 216 - kCx, 158 - kCy);
         break;
 
-    case RobotExpression::kLoving:
-        lv_obj_add_flag(left_eye_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(right_eye_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(left_pupil_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(right_pupil_, LV_OBJ_FLAG_HIDDEN);
-        brow(brow_l_pts_, {46,98}, {70,98}, {94,98});
-        brow(brow_r_pts_, {146,98}, {170,98}, {194,98});
+    case RobotExpression::kLoving: {
+        // Sem coração (widget rotacionado travava o C3) - olhos com o
+        // formato normal, só que na cor rosa.
         lv_obj_add_flag(left_brow_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(right_brow_, LV_OBJ_FLAG_HIDDEN);
-        mouth_curve(94,206, 120,220, 146,206);
-        {
-            auto place_heart = [&](int cx, lv_obj_t* t1, lv_obj_t* t2, lv_obj_t* pt) {
-                lv_obj_remove_flag(t1, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_remove_flag(t2, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_remove_flag(pt, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_align(t1, LV_ALIGN_CENTER, cx - 15 - kCx, 120 - kCy);
-                lv_obj_align(t2, LV_ALIGN_CENTER, cx + 15 - kCx, 120 - kCy);
-                lv_obj_align(pt, LV_ALIGN_CENTER, cx - kCx, 140 - kCy);
-            };
-            place_heart(kEyeCxL, heart_l_top1_, heart_l_top2_, heart_l_point_);
-            place_heart(kEyeCxR, heart_r_top1_, heart_r_top2_, heart_r_point_);
-        }
-        break;
-
-    case RobotExpression::kEmbarrassed:
-        brow(brow_l_pts_, {48,118}, {70,110}, {92,118});
-        brow(brow_r_pts_, {148,118}, {170,110}, {192,118});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 4, kEyeW - 8, kEyeH - 8, kPupilR - 2);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 4, kEyeW - 8, kEyeH - 8, kPupilR - 2);
-        mouth_curve(104,206, 120,212, 136,206);
-        lv_obj_remove_flag(blush_l_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(blush_r_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(blush_l_, LV_ALIGN_CENTER, 38 - kCx, 168 - kCy);
-        lv_obj_align(blush_r_, LV_ALIGN_CENTER, 202 - kCx, 168 - kCy);
-        break;
-
-    case RobotExpression::kSurprised:
-        brow(brow_l_pts_, {38,84}, {70,66}, {102,84});
-        brow(brow_r_pts_, {138,84}, {170,66}, {202,84});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy - 8, kEyeW + 8, kEyeH + 8, kPupilR + 1);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy - 8, kEyeW + 8, kEyeH + 8, kPupilR + 1);
-        mouth_circle(120, 210, 14);
-        break;
-
-    case RobotExpression::kShocked:
-        brow(brow_l_pts_, {34,78}, {68,78}, {102,78});
-        brow(brow_r_pts_, {138,78}, {172,78}, {206,78});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy - 12, kEyeW + 16, kEyeH + 16, kPupilR - 5);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy - 12, kEyeW + 16, kEyeH + 16, kPupilR - 5);
-        mouth_circle(120, 214, 18);
-        break;
-
-    case RobotExpression::kThinking:
-        brow(brow_l_pts_, {38,94}, {70,74}, {102,88});
-        brow(brow_r_pts_, {144,102}, {170,102}, {192,102});
-        eye_open(left_eye_, left_pupil_, kEyeCxL - 12, kEyeCy - 14, kEyeW, kEyeH, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR - 12, kEyeCy - 10, kEyeW, kEyeH, kPupilR);
-        mouth_curve(100,204, 120,200, 140,204);
-        break;
-
-    case RobotExpression::kWinking:
-        brow(brow_l_pts_, {42,118}, {70,114}, {98,118});
-        brow(brow_r_pts_, {146,102}, {170,88}, {194,102});
-        eye_closed(left_eye_, left_pupil_, kEyeCxL, kEyeCy);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy, kEyeW, kEyeH, kPupilR);
-        mouth_curve(94,204, 120,218, 146,204);
-        break;
-
-    case RobotExpression::kCool:
-        lv_obj_add_flag(left_eye_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(right_eye_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(left_pupil_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(right_pupil_, LV_OBJ_FLAG_HIDDEN);
-        brow(brow_l_pts_, {38,106}, {70,106}, {102,106});
-        brow(brow_r_pts_, {138,106}, {170,106}, {202,106});
-        mouth_curve(98,204, 120,198, 142,204);
-        lv_obj_remove_flag(glasses_, LV_OBJ_FLAG_HIDDEN);
-        break;
-
-    case RobotExpression::kRelaxed:
-        brow(brow_l_pts_, {46,116}, {70,106}, {94,116});
-        brow(brow_r_pts_, {146,116}, {170,106}, {194,116});
-        eye_closed(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 4);
-        eye_closed(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 4);
-        mouth_curve(102,204, 120,210, 138,204);
-        break;
-
-    case RobotExpression::kDelicious:
-        brow(brow_l_pts_, {44,104}, {70,90}, {96,104});
-        brow(brow_r_pts_, {144,104}, {170,90}, {196,104});
-        eye_closed(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 4);
-        eye_closed(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 4);
-        mouth_circle(120, 212, 20);
-        break;
-
-    case RobotExpression::kKiss:
-        brow(brow_l_pts_, {48,118}, {70,110}, {92,118});
-        brow(brow_r_pts_, {148,118}, {170,110}, {192,118});
-        eye_closed(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 6);
-        eye_closed(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 6);
-        mouth_circle(120, 210, 10);
-        break;
-
-    case RobotExpression::kConfident:
-        brow(brow_l_pts_, {44,100}, {70,96}, {96,100});
-        brow(brow_r_pts_, {144,96}, {170,96}, {196,104});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy + 2, kEyeW - 4, kEyeH - 6, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 2, kEyeW - 4, kEyeH - 6, kPupilR);
-        mouth_curve(98,204, 120,196, 144,206);
-        break;
-
-    case RobotExpression::kSleepy2:
-        brow(brow_l_pts_, {42,110}, {70,110}, {100,110});
-        brow(brow_r_pts_, {140,110}, {170,110}, {198,110});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy, kEyeW, kEyeH, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy, kEyeW, kEyeH, kPupilR);
-        lv_obj_set_style_opa(left_pupil_, LV_OPA_60, 0);
-        lv_obj_set_style_opa(right_pupil_, LV_OPA_60, 0);
-        mouth_curve(100,206, 120,206, 140,206);
-        break;
-
-    case RobotExpression::kSilly:
-        brow(brow_l_pts_, {40,86}, {70,72}, {100,88});
-        brow(brow_r_pts_, {148,110}, {170,118}, {196,118});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy - 8, kEyeW + 4, kEyeH + 4, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy + 6, kEyeW - 12, kEyeH - 12, kPupilR - 2);
-        mouth_curve(88,206, 120,228, 162,200);
-        lv_obj_remove_flag(tongue_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(tongue_, LV_ALIGN_CENTER, 122 - kCx, 218 - kCy);
-        break;
-
-    case RobotExpression::kConfused:
-        brow(brow_l_pts_, {38,82}, {70,64}, {102,82});
-        brow(brow_r_pts_, {146,106}, {170,110}, {194,110});
-        eye_open(left_eye_, left_pupil_, kEyeCxL, kEyeCy - 6, kEyeW, kEyeH, kPupilR);
-        eye_open(right_eye_, right_pupil_, kEyeCxR, kEyeCy, kEyeW, kEyeH, kPupilR);
-        lv_obj_align(left_pupil_, LV_ALIGN_CENTER, kEyeCxL - kCx + 8, kPupilCy - kCy - 6);
-        lv_obj_align(right_pupil_, LV_ALIGN_CENTER, kEyeCxR - kCx - 8, kPupilCy - kCy);
-        mouth_curve(94,206, 120,212, 120,206);
+        lv_color_t loving_pink = lv_color_make(0xFF, 0x4D, 0x6D);
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 112, 64, 64, 9, false, &loving_pink);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 112, 64, 64, 9, false, &loving_pink);
+        mouth_curve(116,178, 148,204, 180,178);
         break;
     }
 
-    RenderMouth(speaking_ ? 8 : 0);
+    case RobotExpression::kEmbarrassed:
+        brow(brow_l_pts_, {80,84}, {98,81}, {116,84});
+        brow(brow_r_pts_, {180,84}, {198,81}, {216,84});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 118, 52, 52, 7);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 118, 52, 52, 7);
+        mouth_curve(134,186, 148,180, 162,186);
+        lv_obj_remove_flag(blush_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(blush_r_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(blush_l_, LV_ALIGN_CENTER, 66 - kCx, 140 - kCy);
+        lv_obj_align(blush_r_, LV_ALIGN_CENTER, 230 - kCx, 140 - kCy);
+        break;
+
+    case RobotExpression::kSurprised:
+        brow(brow_l_pts_, {72,44}, {98,32}, {124,44});
+        brow(brow_r_pts_, {172,44}, {198,32}, {224,44});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 106, 76, 80, 7);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 106, 76, 80, 7);
+        mouth_circle(148, 186, 13);
+        break;
+
+    case RobotExpression::kShocked:
+        brow(brow_l_pts_, {68,34}, {98,26}, {128,34});
+        brow(brow_r_pts_, {168,34}, {198,26}, {228,34});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 102, 86, 92, 5);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 102, 86, 92, 5);
+        mouth_circle(148, 192, 18);
+        break;
+
+    case RobotExpression::kThinking:
+        brow(brow_l_pts_, {72,60}, {96,48}, {122,58});
+        brow(brow_r_pts_, {178,70}, {198,68}, {218,72});
+        eye_open(left_eye_, left_pupil_, 90, 104, 64, 64, 9);
+        eye_open(right_eye_, right_pupil_, 190, 112, 64, 64, 9);
+        mouth_curve(132,182, 150,177, 166,183);
+        break;
+
+    case RobotExpression::kWinking:
+        brow(brow_l_pts_, {76,82}, {98,76}, {120,82});
+        brow(brow_r_pts_, {176,60}, {198,50}, {220,60});
+        eye_closed(left_eye_, left_pupil_, kEyeCxL, 112);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 110, 64, 64, 9);
+        mouth_curve(124,178, 148,196, 180,174);
+        break;
+
+    case RobotExpression::kCool:
+        brow(brow_l_pts_, {72,58}, {98,54}, {124,58});
+        brow(brow_r_pts_, {172,58}, {198,54}, {224,58});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 112, 64, 64, 9, true);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 112, 64, 64, 9, true);
+        mouth_curve(126,180, 150,170, 174,182);
+        lv_obj_remove_flag(lens_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(lens_r_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(glasses_bridge_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(glasses_arm_l_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(glasses_arm_r_, LV_OBJ_FLAG_HIDDEN);
+        break;
+
+    case RobotExpression::kRelaxed:
+        brow(brow_l_pts_, {78,78}, {98,70}, {118,78});
+        brow(brow_r_pts_, {178,78}, {198,70}, {218,78});
+        eye_closed(left_eye_, left_pupil_, kEyeCxL, 114);
+        eye_closed(right_eye_, right_pupil_, kEyeCxR, 114);
+        mouth_curve(128,180, 148,192, 168,180);
+        break;
+
+    case RobotExpression::kDelicious:
+        brow(brow_l_pts_, {76,62}, {98,52}, {120,62});
+        brow(brow_r_pts_, {176,62}, {198,52}, {220,62});
+        eye_closed(left_eye_, left_pupil_, kEyeCxL, 112);
+        eye_closed(right_eye_, right_pupil_, kEyeCxR, 112);
+        mouth_circle(148, 188, 16);
+        break;
+
+    case RobotExpression::kKiss:
+        brow(brow_l_pts_, {78,70}, {98,62}, {118,70});
+        brow(brow_r_pts_, {178,70}, {198,62}, {218,70});
+        eye_closed(left_eye_, left_pupil_, kEyeCxL, 116);
+        eye_closed(right_eye_, right_pupil_, kEyeCxR, 116);
+        mouth_circle(148, 186, 8);
+        break;
+
+    case RobotExpression::kConfident:
+        brow(brow_l_pts_, {74,60}, {98,54}, {122,62});
+        brow(brow_r_pts_, {174,64}, {198,60}, {222,70});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 114, 62, 54, 9);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 114, 62, 54, 9);
+        mouth_curve(126,182, 148,168, 174,184);
+        break;
+
+    case RobotExpression::kSleepy2:
+        brow(brow_l_pts_, {74,84}, {98,84}, {122,86});
+        brow(brow_r_pts_, {174,86}, {198,84}, {222,84});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 120, 64, 34, 7);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 120, 64, 34, 7);
+        // brilho a 60% (olhar apagado de sono)
+        lv_obj_set_style_opa(left_pupil_, LV_OPA_60, 0);
+        lv_obj_set_style_opa(right_pupil_, LV_OPA_60, 0);
+        mouth_curve(132,186, 148,190, 164,186);
+        break;
+
+    case RobotExpression::kSilly:
+        brow(brow_l_pts_, {70,46}, {96,36}, {124,50});
+        brow(brow_r_pts_, {178,80}, {198,86}, {218,82});
+        eye_open(left_eye_, left_pupil_, 96, 104, 72, 76, 10);
+        eye_open(right_eye_, right_pupil_, 200, 120, 46, 46, 6);
+        mouth_curve(112,178, 148,206, 192,168);
+        lv_obj_remove_flag(tongue_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(tongue_, LV_ALIGN_CENTER, 150 - kCx, 190 - kCy);
+        break;
+
+    case RobotExpression::kConfused:
+        brow(brow_l_pts_, {70,46}, {98,36}, {126,50});
+        brow(brow_r_pts_, {176,76}, {198,80}, {220,76});
+        eye_open(left_eye_, left_pupil_, kEyeCxL, 106, 64, 64, 9);
+        eye_open(right_eye_, right_pupil_, kEyeCxR, 116, 54, 54, 8);
+        // brilhos deslocados pra dentro (olhar perdido)
+        lv_obj_set_x(left_pupil_, lv_obj_get_x(left_pupil_) + 10);
+        lv_obj_set_x(right_pupil_, lv_obj_get_x(right_pupil_) - 10);
+        mouth_curve(128,186, 148,178, 166,188);
+        break;
+    }
+
+    // Reaplica o estado atual da boca (fechada ou a forma de "falando" em
+    // andamento) na nova expressão, já que os pontos de referência da boca
+    // (mouth_x0_/x1_/cx_/cy_ ou mouth_ccx_/ccy_/cr_) acabaram de mudar acima.
+    RenderMouth(0);
+    SetMouthState(speaking_ ? mouth_state_ : 0);
 }
 
 void RobotFaceDisplay::UpdateFaceModeFromState() {
@@ -766,7 +899,8 @@ void RobotFaceDisplay::UpdateFaceModeFromState() {
             // uma pausa breve entre frases simplesmente não gera chamadas
             // (a boca fica parada, não "trava" no meio de um movimento).
             mouth_level_smoothed_ = 0.0f;
-            RenderMouth(0);
+            mouth_state_since_us_ = 0;
+            SetMouthState(0);
         }
     }
 }
@@ -818,4 +952,55 @@ void RobotFaceDisplay::SetEmotion(const char* emotion) {
     else if (strcmp(emotion, "confused") == 0) e = RobotExpression::kConfused;
     else e = RobotExpression::kNeutral;  // "neutral" e desconhecidos
     ApplyExpression(e);
+}
+
+void RobotFaceDisplay::SetTheme(Theme* theme) {
+    // Mantém o comportamento normal (tema da UI de status/texto, usada fora
+    // do modo rosto) e, por cima, recolore o rosto também.
+    SpiLcdDisplay::SetTheme(theme);
+
+    bool dark = theme != nullptr && theme->name() == "dark";
+    if (dark == dark_theme_) return;
+    dark_theme_ = dark;
+
+    if (face_widgets_created_) {
+        ApplyFaceColors();
+    }
+    // Se os widgets ainda não foram criados, não precisa fazer nada agora -
+    // CreateFaceWidgets() já lê dark_theme_ através de FaceBgColor()/FaceFgColor().
+}
+
+// Recolore todos os widgets do rosto já existentes (chamada só quando o tema
+// muda em tempo de execução) - não cria nem apaga nenhum objeto, só troca
+// propriedades de estilo dos que já existem.
+void RobotFaceDisplay::ApplyFaceColors() {
+    DisplayLockGuard lock(this);
+    lv_color_t fg = FaceFgColor();
+    lv_color_t bg = FaceBgColor();
+
+    lv_obj_set_style_bg_color(face_container_, bg, 0);
+
+    lv_obj_set_style_bg_color(left_eye_, fg, 0);
+    lv_obj_set_style_bg_color(right_eye_, fg, 0);
+    lv_obj_set_style_bg_color(left_pupil_, bg, 0);   // brilho = cor do fundo
+    lv_obj_set_style_bg_color(right_pupil_, bg, 0);
+
+    lv_obj_set_style_line_color(left_eye_closed_, fg, 0);
+    lv_obj_set_style_line_color(right_eye_closed_, fg, 0);
+    lv_obj_set_style_line_color(left_brow_, fg, 0);
+    lv_obj_set_style_line_color(right_brow_, fg, 0);
+    lv_obj_set_style_line_color(mouth_, fg, 0);
+
+    lv_obj_set_style_bg_color(mouth_open_shape_, fg, 0);
+    lv_obj_set_style_bg_color(mouth_teeth_line_, bg, 0);  // linha de "dentes" contrasta com a boca (fg)
+
+    lv_obj_set_style_bg_color(lens_l_, fg, 0);
+    lv_obj_set_style_bg_color(lens_r_, fg, 0);
+    lv_obj_set_style_line_color(glasses_bridge_, fg, 0);
+    lv_obj_set_style_line_color(glasses_arm_l_, fg, 0);
+    lv_obj_set_style_line_color(glasses_arm_r_, fg, 0);
+
+    lv_obj_set_style_text_color(zzz_label_, fg, 0);
+    // Coração, lágrima, bochecha e língua mantêm cor fixa própria (rosa/azul/
+    // vermelho) - não seguem o tema claro/escuro.
 }
